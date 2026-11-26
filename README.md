@@ -1,0 +1,36 @@
+# ciru-ai-inkling
+
+Podman packaging for [Inkling 2 Mini CIRU Halo Agent (`gfx1151`)](https://github.com/ciru-ai/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151) **v1.6.0** on AMD Ryzen AI Max+ Strix Halo.
+
+- `Containerfile` — Ubuntu 24.04 + CPython 3.12 venv, pinned ROCm vLLM wheel (`vllm==0.34.0+rocm100`), pinned Transformers deps, upstream `v1.6.0` cloned and installed via `scripts/install.sh` into `/opt/ciru`.
+- `serve_inkling.sh` — host launcher (`podman run`): `/dev/kfd` + `/dev/dri`, model and DFlash 2 drafter mounts, port `8081:18753`, podman network from `INKLING_NETWORK` (default `podman`).
+
+## Prerequisites
+
+- AMD Strix Halo host with a working `amdgpu`/ROCm stack (`/dev/kfd`, `/dev/dri/renderD128`).
+- `podman` ≥ 5; `INKLING_NETWORK` names the network the container joins (default `podman`).
+- Weights on the host:
+  - `~/models/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151` (release checkpoint + bundled `mtp.safetensors`)
+  - `~/models/Inkling-2-Mini-DFlash2` — optional DFlash 2 drafter:
+
+    ```sh
+    hf download incoai/Inkling-2-Mini-DFlash2 --local-dir ~/models/Inkling-2-Mini-DFlash2
+    ```
+
+## Build
+
+```sh
+podman build -t localhost/ciru-inkling:1.6.0 .
+```
+
+## Run
+
+```sh
+./serve_inkling.sh
+```
+
+Server: `http://localhost:8081` (`/v1`), model id `main`, default context 524288, KV budget 32768 MiB, vision + tools + prefix cache, DFlash 2 speculation enabled by `-e INKLING_DFLASH2_MODEL=/models/dflash2`. Serving options come from the image `CMD`; override by passing `--model /models/inkling …` after the image tag.
+
+## Upgrade
+
+Bump the `git clone --branch` tag in `Containerfile`, rebuild, and update the tag in `serve_inkling.sh`. Upstream model weights are unchanged since v1.2.x; only the runtime is rebuilt.
