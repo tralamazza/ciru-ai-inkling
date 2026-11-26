@@ -8,7 +8,11 @@ Podman packaging for [Inkling 2 Mini CIRU Halo Agent (`gfx1151`)](https://github
 ## Prerequisites
 
 - AMD Strix Halo host with a working `amdgpu`/ROCm stack (`/dev/kfd`, `/dev/dri/renderD128`).
-- `podman` ≥ 5; `INKLING_NETWORK` names the network the container joins (default `podman`).
+- `podman` ≥ 5. The container joins the network named by `INKLING_NETWORK`; a dedicated **internal** bridge keeps it off the LAN/WAN (weights are bind-mounted, so the server needs no egress):
+
+  ```sh
+  podman network create --driver bridge --internal inkling-net
+  ```
 - Weights on the host:
   - `~/models/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151` (release checkpoint + bundled `mtp.safetensors`)
   - `~/models/Inkling-2-Mini-DFlash2` — optional DFlash 2 drafter:
@@ -26,7 +30,8 @@ podman build -t localhost/ciru-inkling:1.6.0 .
 ## Run
 
 ```sh
-./serve_inkling.sh
+podman network create --driver bridge --internal inkling-net   # once
+INKLING_NETWORK=inkling-net ./serve_inkling.sh
 ```
 
 Server: `http://localhost:8081` (`/v1`), model id `main`, default context 524288, KV budget 32768 MiB, vision + tools + prefix cache, DFlash 2 speculation enabled by `-e INKLING_DFLASH2_MODEL=/models/dflash2`. Serving options come from the image `CMD`; override by passing `--model /models/inkling …` after the image tag.
