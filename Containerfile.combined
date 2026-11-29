@@ -40,6 +40,9 @@ RUN chmod 755 /opt/ciru/serve-combined.sh
 # SDK wheels carry none, and Ubuntu's dpkg path-exclude drops XRT's NOTICE.gz.
 COPY notices/ /opt/ciru/notices/
 
+# Provenance: lets GitHub link the published package to this repository on push.
+LABEL org.opencontainers.image.source="https://github.com/tralamazza/ciru-ai-inkling"
+
 EXPOSE 18753 52625
 
 # Both servers must answer. CIRU takes the longest to load; allow five minutes.

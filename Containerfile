@@ -53,6 +53,9 @@ RUN bash scripts/install.sh \
 # Attribution for the ROCm SDK wheels, which ship no license text.
 COPY notices/ /opt/ciru/notices/
 
+# Provenance: lets GitHub link the published package to this repository on push.
+LABEL org.opencontainers.image.source="https://github.com/tralamazza/ciru-ai-inkling"
+
 EXPOSE 18753
 
 ENTRYPOINT ["/opt/ciru/serve.sh"]
