@@ -1,30 +1,26 @@
-# Optional NPU judge (D3 Lite)
+# Combined CIRU + D3 Lite image and omp judge
 
-The default image is the GPU/vLLM serving stack. Auto-thinking in omp can use a local
-Jev-like decision model instead of a hosted judge. That workload needs a different device
-(`/dev/accel/accel0`), a different runtime (XRT + FastFlowLM), and a different port. This
-repo provides two optional forms:
+This repo builds exactly two images:
 
-- a **sibling** d3 image from `Containerfile.d3`, run next to CIRU;
-- a **combined** image from `Containerfile.combined`, one container with both servers and a
-  fail-fast supervisor.
+- **pure CIRU** from `Containerfile` — the GPU/vLLM server, no NPU code;
+- **combined CIRU + D3 Lite** from `Containerfile.combined` — the released CIRU image plus
+  bundled XRT/FastFlowLM and a fail-fast supervisor.
 
-The default CIRU image and `serve_inkling.sh` are unchanged.
-
-The containers carry their own matching XRT/FLM user space. The host only needs the
-`amdxdna` kernel driver, NPU firmware, and `/dev/accel`; the host's XRT package versions do
-not matter.
+The combined image is the only D3 form in the repo. It needs `/dev/accel/accel0` in addition
+to the GPU devices, publishes CIRU on `8081` and D3 on `52625`, and runs both servers in one
+container. The default pure image and `serve_inkling.sh` are unchanged.
 
 ## Requirements
 
-- AMD Strix Halo (XDNA2 NPU) with kernel 7.0+ and the `amdxdna` driver; firmware 1.1+.
-- `/dev/accel/accel0` present.
-- Podman; rootless is fine. The launcher passes `--ulimit memlock=-1:-1`; the user/session
-  must allow unlimited locked memory (or run rootful podman).
-- `curl` on the host for `wait_d3.sh`.
-- Network only for the one-time `d3:lite` model pull. Serving needs no egress.
+- AMD Strix Halo with working GPU `/dev/kfd` and `/dev/dri`; the combined image also needs the
+  XDNA2 NPU with kernel 7.0+, `amdxdna`, firmware 1.1+, and `/dev/accel/accel0`.
+- Podman; rootless is fine. The combined launcher passes `--ulimit memlock=-1:-1`; the
+  user/session must allow unlimited locked memory (or run rootful podman).
+- `curl` on the host for `wait_combined.sh`.
+- The CIRU weights and DFlash 2 drafter (see the README).
+- Network only for the one-time `d3:lite` model pull; serving needs no egress.
 
-Check the host:
+Check the NPU / memlock before starting:
 
 ```sh
 ls -l /dev/accel/accel0
@@ -33,137 +29,132 @@ ulimit -l                     # should be unlimited
 
 ## Build
 
-```sh
-podman build --format docker -f Containerfile.d3 -t localhost/ciru-inkling:d3-lite .
-```
-
-`--format docker` keeps the `HEALTHCHECK`; the OCI format Podman uses by default drops it.
-`wait_d3.sh` is the readiness gate either way.
-
-Validate the bundled NPU stack before serving:
-
-```sh
-podman run --rm --device /dev/accel/accel0 --ulimit memlock=-1:-1 \
-  localhost/ciru-inkling:d3-lite validate
-```
-
-Expected output includes `NPU: /dev/accel/accel0`, the firmware version, `amdxdna`, and
-`Memlock Limit: infinity`. `FLM_VERSION` and the Ubuntu 24.04 `.deb` are pinned in the
-Containerfile; XRT comes from the `lemonade-team/stable` PPA. Rebuild to pick up later
-versions.
-
-## Pull the decision model once
-
-```sh
-./pull_d3.sh
-```
-
-This stores `d3:lite` in the `inkling-d3-cache` volume. If `INKLING_NETWORK` is an internal
-network, leave `pull_d3.sh` on the default (`podman`) network, then serve on the internal
-network.
-
-## Run
-
-```sh
-INKLING_NETWORK=inkling-net ./serve_d3.sh
-```
-
-Endpoint: `http://HOST:52625/v1/systemone` (model id `d3:lite`). Smoke test:
-
-```sh
-curl -s http://HOST:52625/v1/systemone/models
-curl -s http://HOST:52625/v1/systemone \
-  -H 'Content-Type: application/json' \
-  -d '{"state":"What is the capital of France?","questions":{"effort":{"type":"score","instructions":"How much reasoning effort does this need?","criteria":["minimal","low","medium","high","xhigh","max"]}}}'
-```
-
-The decision is fast (~0.1 s on the NPU); the visible latency of an omp turn is the chat
-model generating at the selected level.
-
-Do not run this alongside another D3 server on the same host/port. The NPU serves one
-request at a time.
-
-## Combined image (optional)
-
-The combined image starts CIRU and D3 Lite in one container. It is based on the default CIRU
-image, so build that first, then the combined tag:
+Build the pure image first, then the combined image from it:
 
 ```sh
 podman build -t localhost/ciru-inkling:1.7.0 .
+
 podman build --format docker -f Containerfile.combined \
   --build-arg CIRU_TAG=1.7.0 -t localhost/ciru-inkling:1.7.0-d3 .
 ```
 
-`--format docker` keeps the image healthcheck. The combined healthcheck requires both
-`http://127.0.0.1:18753/health` and `http://127.0.0.1:52625/v1/systemone/models`; CIRU has
-five minutes to load.
+`--format docker` keeps the combined `HEALTHCHECK`; the default OCI format Podman uses drops
+it. The combined image inherits the pinned CIRU base; rebuild it when the pure tag changes.
+The combined image bundles XRT/FLM, so host XRT versions do not matter.
 
-Pull the judge once (the same `inkling-d3-cache` volume as the sibling):
+Validate the NPU stack in the combined image:
+
+```sh
+podman run --rm --entrypoint /usr/bin/flm \
+  --device /dev/accel/accel0 --ulimit memlock=-1:-1 \
+  localhost/ciru-inkling:1.7.0-d3 validate
+```
+
+Expected output includes `/dev/accel/accel0`, the firmware version, `amdxdna`, and
+`Memlock Limit: infinity`.
+
+## Pull the decision model once
 
 ```sh
 ./pull_combined.sh
 ```
 
-Run:
+This stores `d3:lite` in the `inkling-d3-cache` volume and needs egress. If serving on an
+internal network, leave the pull on the default (`podman`) network, then serve on the
+internal network.
+
+## Run
 
 ```sh
 INKLING_NETWORK=inkling-net ./serve_combined.sh
 ```
 
-`serve_combined.sh` publishes `8081:18753` (CIRU) and `52625:52625` (D3). It mounts
-`~/models/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151`, `~/models/Inkling-2-Mini-DFlash2`, the
-`inkling-cache` CIRU cache, and `inkling-d3-cache`; override with `INKLING_MODEL_DIR`,
-`INKLING_DFLASH2_DIR`, `INKLING_D3_CACHE`, and `INKLING_COMBINED_IMAGE`. It requires
-`/dev/kfd`, `/dev/dri`, `/dev/accel/accel0`, and unlimited memlock.
+The container publishes:
 
-The supervisor starts D3 first, waits for `/v1/systemone/models`, then starts CIRU; starting
-both at once stalls D3 at its NPU memory reservation. After that it exits the container if
-either server exits. A missing NPU, model cache, or CIRU weight fails the whole container
-rather than leaving a half-running service. Use the sibling image if CIRU must stay up
-without the judge. Do not run the combined container alongside `serve_inkling.sh`,
-`serve_d3.sh`, or a host D3 service: ports 8081/52625 and the devices are shared. The
-default `Containerfile` and `serve_inkling.sh` remain unchanged.
+- CIRU: `http://HOST:8081/v1` (`/health`, model `main`)
+- D3: `http://HOST:52625/v1/systemone` (model `d3:lite`)
 
-The omp wiring above is unchanged: CIRU at `http://HOST:8081/v1`, judge provider
-`npu-d3/d3:lite` at `http://HOST:52625`. The combined entrypoint supervises both processes;
-a systemd unit can call `serve_combined.sh` directly (the sibling `ciru-d3.service` does
-not apply).
+`serve_combined.sh` mounts `~/models/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151`,
+`~/models/Inkling-2-Mini-DFlash2`, the `inkling-cache` CIRU cache, and
+`inkling-d3-cache`; override with `INKLING_MODEL_DIR`, `INKLING_DFLASH2_DIR`,
+`INKLING_D3_CACHE`, and `INKLING_COMBINED_IMAGE`.
 
-## Optional systemd user unit (sibling image)
+The entrypoint starts D3 first, waits for `/v1/systemone/models`, then starts CIRU; starting
+both at once stalls D3 at its NPU memory reservation. It exits the container if either server
+exits. A missing NPU, model cache, or CIRU weight fails the whole container rather than
+leaving a half-running service. Do not run it alongside `serve_inkling.sh` or a host-native
+D3 service: ports 8081/52625 and the devices are shared. Use the pure image if CIRU must stay
+up without the judge.
+
+Smoke test both endpoints:
 
 ```sh
-cp serve_d3.sh wait_d3.sh ciru-d3.service ~/
-chmod +x ~/serve_d3.sh ~/wait_d3.sh
-mkdir -p ~/.config/systemd/user
-cp ~/ciru-d3.service ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now ciru-d3.service
+curl -s -o /dev/null -w 'CIRU %{http_code}\n' http://HOST:8081/health
+curl -s http://HOST:8081/v1/models | head -c 300; echo
+curl -s http://HOST:52625/v1/systemone/models; echo
+curl -s http://HOST:52625/v1/systemone \
+  -H 'Content-Type: application/json' \
+  -d '{"state":"What is the capital of France?","questions":{"effort":{"type":"score","instructions":"How much reasoning effort does this need?","criteria":["minimal","low","medium","high","xhigh","max"]}}}'
 ```
 
-The unit uses `%h/serve_d3.sh` and `%h/wait_d3.sh`. It inherits the script default network
-(`podman`); for an internal network, add `Environment=INKLING_NETWORK=inkling-net` with
-`systemctl --user edit ciru-d3.service`, or edit `~/serve_d3.sh`. Enable linger if this box
-must start it without a login session. The unit gates activation on
-`/v1/systemone/models` through `wait_d3.sh`.
+The D3 decision is fast (~0.1 s on the NPU); the visible turn latency is CIRU generating at
+the selected level.
 
-A **systemd user unit** inherits the user manager's hard memlock limit. If the unit fails
-with `mmap ... Resource temporarily unavailable` or `EAGAIN`, `--ulimit memlock=-1:-1`
-cannot exceed that hard limit. Raise it in `/etc/systemd/user.conf`:
+## systemd
+
+The combined container needs both devices, the user's rootless podman storage, and unlimited
+memlock. A system-level unit running as the podman user avoids the user manager's 8 MiB hard
+memlock limit:
 
 ```ini
-[Manager]
-DefaultLimitMEMLOCK=infinity
+[Unit]
+Description=Inkling-2-Mini CIRU + D3 Lite (combined podman)
+After=network-online.target user@UID.service
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=USER
+Group=USER
+Environment=HOME=USER_HOME
+Environment=XDG_RUNTIME_DIR=/run/user/UID
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/UID/bus
+Environment=INKLING_NETWORK=inkling-net
+ExecStart=USER_HOME/serve_combined.sh
+ExecStartPost=USER_HOME/wait_combined.sh
+Restart=on-failure
+RestartSec=15
+TimeoutStartSec=420
+TimeoutStopSec=60
+LimitMEMLOCK=infinity
+Delegate=yes
+
+[Install]
+WantedBy=multi-user.target
 ```
 
-then run `systemctl --user daemon-reexec` and log out/in (or use a system-level unit). A
-user unit that only sets `LimitMEMLOCK=infinity` is not enough on hosts whose manager hard
-limit is 8 MiB.
+Copy `serve_combined.sh` and `wait_combined.sh` to `USER_HOME`, make them executable, install
+the unit, then:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now inkling-combined.service
+sudo systemctl status inkling-combined.service --no-pager
+journalctl -u inkling-combined.service -n 50 --no-pager
+```
+
+Replace `USER_HOME` with the podman user's home and `UID` with the numeric UID. The unit
+starts after the user manager so `/run/user/UID` and the rootless podman runtime exist;
+`LimitMEMLOCK=infinity` is on the system service, not the user manager. If using a user unit
+instead, the user manager hard memlock applies: set `DefaultLimitMEMLOCK=infinity` in
+`/etc/systemd/user.conf`, run `systemctl --user daemon-reexec`, and re-login, or keep the
+system-level unit.
 
 ## omp wiring (client)
 
 Merge `omp-models.strix-npu-judge.yml` under the top-level `providers:` key of
-`~/.omp/agent/models.yml`, replacing `HOST`. Then add the judge role while preserving your
-existing roles:
+`~/.omp/agent/models.yml`, replacing `HOST`. Add the judge role while preserving the existing
+roles:
 
 ```yaml
 modelRoles:
@@ -204,10 +195,12 @@ Repeated identical prompts can reuse omp's cached classification and skip the ju
 
 ## Notes
 
-- The System One endpoint has no authentication. Publish it on a trusted LAN only, or keep
-  it loopback and use the SSH tunnel.
+- The System One endpoint has no authentication. Publish it on a trusted LAN only, or keep it
+  loopback and use the SSH tunnel.
 - The decision model is downloaded at runtime, not baked into the image. Check the model's
   license before redistribution.
-- `d3:lite` is a routing-grade decision model, not TypeSafe Jev. Its level choices should
-  be calibrated against your workload before trusting `auto`; the judge is ~0.1 s, the
-  selected chat effort dominates turn time.
+- `d3:lite` is a routing-grade decision model, not TypeSafe Jev. Its level choices should be
+  calibrated against your workload before trusting `auto`; the judge is ~0.1 s, the selected
+  chat effort dominates turn time.
+- The combined image is fail-fast: if either CIRU or D3 exits, the container stops. Use the pure
+  CIRU image when the judge is optional.
