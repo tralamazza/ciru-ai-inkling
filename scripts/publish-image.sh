@@ -16,10 +16,17 @@ if ! podman image exists "$local_image"; then
   exit 1
 fi
 
-printf '%s' "$GHCR_TOKEN" | podman login ghcr.io -u "$GHCR_USER" --password-stdin
+# Keep the registry credential out of the persisted auth store: log in to a
+# throwaway authfile and delete it on exit, so the token never outlives the push.
+authfile="$(mktemp)"
+printf '{}' >"$authfile"
+trap 'rm -f "$authfile"' EXIT HUP INT TERM
+
+printf '%s' "$GHCR_TOKEN" | podman login ghcr.io -u "$GHCR_USER" \
+  --authfile "$authfile" --password-stdin
 
 podman tag "$local_image" "$public_image"
-podman push "$public_image"
+podman push --authfile "$authfile" "$public_image"
 
 digest=$(podman image inspect --format '{{.Digest}}' "$public_image")
 echo
