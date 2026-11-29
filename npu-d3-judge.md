@@ -13,7 +13,8 @@ container. The default pure image and `serve_inkling.sh` are unchanged.
 ## Quickstart
 
 The prebuilt combined image is public:
-`ghcr.io/tralamazza/ciru-ai-inkling:1.7.0-d3` (~21.4 GB, the local build pushed unchanged).
+`ghcr.io/tralamazza/ciru-ai-inkling:1.7.0-d3` (~21.4 GB; the published manifest is
+content-identical to the local build, same config digest).
 
 ```sh
 git clone https://github.com/tralamazza/ciru-ai-inkling.git
@@ -48,51 +49,24 @@ After `make status` reports both endpoints, persist it with `make install-servic
 
 ## Requirements
 
-- AMD Strix Halo with working GPU `/dev/kfd` and `/dev/dri`; the combined image also needs the
-  XDNA2 NPU with kernel 7.0+, `amdxdna`, firmware 1.1+, and `/dev/accel/accel0`.
-- Podman ≥ 5; rootless is fine. The combined launcher passes `--ulimit memlock=-1:-1`; the
-  user/session must allow unlimited locked memory (or run rootful podman).
-- `curl` on the host for `wait_combined.sh`, `make status`, and `make install-service`.
-- ~70 GiB free for the image, the checkpoint, the drafter, and the d3 cache.
-- The CIRU weights and DFlash 2 drafter — `make models` downloads both; public, so no token.
-
-Check the NPU / memlock before starting:
+Prerequisites are in the [README prerequisites](README.md#requirements); `make doctor` checks
+every one of them and names the fix for each failure. Two quick manual checks:
 
 ```sh
-make doctor                   # all of the above, one PASS/FAIL line per check
 ls -l /dev/accel/accel0
 ulimit -l                     # should be unlimited
 ```
 
 ## Build
 
-Build the pure image first, then the combined image from it:
-
 ```sh
-make build            # both, with the tags below
+make build            # localhost/ciru-inkling:1.7.0 and :1.7.0-d3
 ```
 
-or by hand:
-
-```sh
-podman build -t localhost/ciru-inkling:1.7.0 .
-
-podman build --format docker -f Containerfile.combined \
-  --build-arg CIRU_TAG=1.7.0 -t localhost/ciru-inkling:1.7.0-d3 .
-```
-
-`--format docker` keeps the combined `HEALTHCHECK`; the default OCI format Podman uses drops
-it. The combined image inherits the pinned CIRU base; rebuild it when the pure tag changes.
-The combined image bundles XRT/FLM, so host XRT versions do not matter.
-
-Validate the NPU stack in the combined image:
-
-```sh
-make npu-check
-```
-
-Expected output includes `/dev/accel/accel0`, the firmware version, `amdxdna`, and
-`Memlock Limit: infinity`.
+`--format docker` is required for the combined image so Podman keeps its `HEALTHCHECK`; the
+Makefile passes it. The combined image inherits the pinned CIRU base, so rebuild it when the
+pure tag changes, and it bundles XRT/FLM, so host XRT versions do not matter. By-hand build
+commands and `make npu-check` are in the [README](README.md#manual--development).
 
 ## Pull the decision model once
 
@@ -148,7 +122,7 @@ the selected level.
 
 ```sh
 make install-service                            # installs, enables, waits for both endpoints
-NETWORK=my-net make install-service       # host with its own internal bridge
+NETWORK=my-net make install-service             # host with its own internal bridge
 make status
 make logs
 make down                                       # stops the service (or the container)
@@ -226,4 +200,5 @@ Repeated identical prompts can reuse omp's cached classification and skip the ju
   CIRU image when the judge is optional.
 - `make publish` is maintainer-only: it tags `LOCAL_COMBINED` as `PUBLIC_COMBINED` and pushes to
   GHCR with `GHCR_USER` / `GHCR_TOKEN`. The GHCR package must be made public in GitHub package
-  settings; the script cannot do that.
+  settings, and connecting it to the repository there is what lists it under the repo's packages
+  page; the script cannot do either. Pulls do not depend on the connection.

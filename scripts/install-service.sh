@@ -56,6 +56,10 @@ if as_user "XDG_RUNTIME_DIR=/run/user/${TARGET_UID} podman container exists inkl
   exit 1
 fi
 
+if ! as_user "XDG_RUNTIME_DIR=/run/user/${TARGET_UID} podman image exists '$IMAGE'" 2>/dev/null; then
+  echo "install-service: ${IMAGE} is not pulled for ${TARGET_USER}; the unit pulls it on first start" >&2
+fi
+
 was_active=0
 if systemctl is-active --quiet inkling-combined.service 2>/dev/null; then
   was_active=1
