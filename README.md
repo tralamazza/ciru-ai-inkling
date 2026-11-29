@@ -61,7 +61,8 @@ make uninstall-service   # removes the unit only; image and models stay
 
 - Run `make doctor`; every FAIL line contains its own fix.
 - `make image` fails, or you would rather not use the prebuilt image: `make quickstart-build`
-  builds both images locally and then runs the same steps.
+  builds both images locally and then runs the same steps. Building costs about 15 minutes on a
+  cold cache (nearly all of it the ROCm vLLM install in the pure image), against a 21.4 GB pull.
 - Ports 8081 or 52625 busy, or "combined already running": `make down`.
 - Nothing downloads: the first run needs egress. Serving itself joins an internal network.
 
