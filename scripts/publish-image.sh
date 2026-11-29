@@ -28,9 +28,35 @@ printf '%s' "$GHCR_TOKEN" | podman login ghcr.io -u "$GHCR_USER" \
 podman tag "$local_image" "$public_image"
 podman push --authfile "$authfile" "$public_image"
 
-digest=$(podman image inspect --format '{{.Digest}}' "$public_image")
+# What clients resolve is the registry's manifest digest. podman's local .Digest
+# is the manifest it built, and a registry may re-serialize it, so ask GHCR.
+registry_digest=unknown
+case "$public_image" in
+  ghcr.io/*)
+    if command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+      repo="${public_image%%:*}"
+      repo="${repo#ghcr.io/}"
+      tag="${public_image##*:}"
+      token=""
+      token=$(curl -fsS "https://ghcr.io/token?scope=repository:${repo}:pull&service=ghcr.io" 2>/dev/null |
+        jq -r '.token // empty' 2>/dev/null || true)
+      if [ -n "$token" ]; then
+        registry_digest=$(curl -fsSI -H "Authorization: Bearer ${token}" \
+          -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
+          "https://ghcr.io/v2/${repo}/manifests/${tag}" 2>/dev/null |
+          awk 'tolower($1) == "docker-content-digest:" { print $2 }' | tr -d '\r')
+        [ -n "$registry_digest" ] || registry_digest=unknown
+      fi
+    fi
+    ;;
+esac
+
+config_digest=$(podman image inspect --format '{{.Id}}' "$public_image")
+local_digest=$(podman image inspect --format '{{.Digest}}' "$public_image")
 echo
 echo "published ${public_image}"
-echo "manifest digest ${digest}"
+echo "registry manifest digest ${registry_digest}   <- what clients resolve"
+echo "local manifest digest   ${local_digest}   <- built here; may differ after registry re-serialization"
+echo "config digest           ${config_digest}   <- image content; must match the build"
 echo "pulls as: make image   (Image=${public_image})"
 echo "make the GHCR package public in GitHub package settings; guest pulls need no credentials"
