@@ -1,0 +1,13 @@
+# omp provider fragment for the optional D3 Lite NPU judge.
+# Merge under the top-level `providers:` key of ~/.omp/agent/models.yml.
+# Replace HOST with the serving box address. With an SSH tunnel to the box,
+# use 127.0.0.1 instead and forward 52625 locally.
+  npu-d3:
+    baseUrl: http://HOST:52625
+    api: typesafe
+    auth: none
+    models:
+      - id: "d3:lite"
+        name: D3 Lite (NPU judge)
+        api: typesafe
+        kind: judge

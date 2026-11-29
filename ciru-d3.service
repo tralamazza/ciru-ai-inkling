@@ -1,0 +1,17 @@
+[Unit]
+Description=Inkling-2-Mini D3 Lite NPU judge (podman)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+ExecStart=%h/serve_d3.sh
+ExecStartPost=%h/wait_d3.sh
+Restart=on-failure
+RestartSec=15
+TimeoutStartSec=300
+TimeoutStopSec=30
+Delegate=yes
+
+[Install]
+WantedBy=default.target

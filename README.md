@@ -4,6 +4,11 @@ Podman packaging for [Inkling 2 Mini CIRU Halo Agent (`gfx1151`)](https://github
 
 - `Containerfile` — Ubuntu 24.04 + CPython 3.12 venv, pinned ROCm vLLM wheel (`vllm==0.34.0+rocm100`), pinned Transformers deps, upstream `v1.7.0` cloned and installed via `scripts/install.sh` into `/opt/ciru`.
 - `serve_inkling.sh` — host launcher (`podman run`): `/dev/kfd` + `/dev/dri`, model and DFlash 2 drafter mounts, port `8081:18753`, podman network from `INKLING_NETWORK` (default `podman`).
+- `Containerfile.d3` — optional **sibling** image for a local D3 Lite NPU judge: Ubuntu 24.04 + matching XRT + FastFlowLM, endpoint `:52625`, own `inkling-d3-cache` volume. The default CIRU image is unchanged.
+- `serve_d3.sh` / `pull_d3.sh` / `wait_d3.sh` — podman launcher (`/dev/accel/accel0`, unlimited memlock, `52625:52625`), one-time model pull, health gate.
+- `ciru-d3.service` — optional systemd user unit for the NPU judge.
+- `omp-models.strix-npu-judge.yml` — omp provider fragment for `npu-d3/d3:lite`.
+- `npu-d3-judge.md` — build, run, systemd, and omp auto how-to.
 
 ## Prerequisites
 
@@ -35,6 +40,26 @@ INKLING_NETWORK=inkling-net ./serve_inkling.sh
 ```
 
 Server: `http://localhost:8081` (`/v1`), model id `main`, default context 524288, KV budget 32768 MiB, vision + tools + prefix cache, DFlash 2 speculation enabled by `-e INKLING_DFLASH2_MODEL=/models/dflash2`. Serving options come from the image `CMD`; override by passing `--model /models/inkling …` after the image tag.
+
+## Optional NPU judge (D3 Lite)
+
+A separate optional image provides a local Jev-like decision model for omp auto thinking on
+the XDNA2 NPU. It runs next to CIRU, uses `/dev/accel/accel0` instead of the GPU, and does not
+change the default image:
+
+```sh
+podman build --format docker -f Containerfile.d3 -t localhost/ciru-inkling:d3-lite .
+./pull_d3.sh                                     # one-time; needs egress
+INKLING_NETWORK=inkling-net ./serve_d3.sh
+```
+
+The endpoint is `http://HOST:52625/v1/systemone` (model `d3:lite`). Wire omp with
+`omp-models.strix-npu-judge.yml` plus a `judge: npu-d3/d3:lite` role and
+`defaultThinkingLevel: auto`. The container carries its own matching XRT/FLM user space, so
+the host only needs the `amdxdna` driver, firmware, and device. Full prerequisites, the
+systemd unit, the SSH tunnel, and the omp test are in
+[`npu-d3-judge.md`](npu-d3-judge.md). The d3 image is a sibling, not a replacement; the
+default `Containerfile` and `serve_inkling.sh` are unchanged.
 
 ## Upgrade
 
