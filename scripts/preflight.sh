@@ -105,10 +105,24 @@ else
   fail "/sys/module/amdxdna missing; NPU needs the amdxdna driver and firmware 1.1+"
 fi
 
-if id -nG | tr ' ' '\n' | grep -qx render; then
-  pass "user $(id -un) in the render group"
+# Access, not group membership: distros grant the nodes differently (render
+# group, ACLs, 0666), and podman needs to open them for --device to work.
+denied=
+checked=0
+for d in /dev/kfd /dev/dri/renderD128 /dev/accel/accel0; do
+  [ -e "$d" ] || continue
+  checked=$((checked + 1))
+  if [ ! -r "$d" ] || [ ! -w "$d" ]; then
+    denied="${denied} ${d}"
+  fi
+done
+if [ "$checked" -eq 0 ]; then
+  : # absence is already reported above
+elif [ -z "$denied" ]; then
+  pass "read/write access to the GPU and NPU device nodes"
 else
-  fail "user $(id -un) not in the render group; sudo usermod -aG render $(id -un) then re-login"
+  dev_group=$(stat -c '%G' /dev/dri/renderD128 2>/dev/null || echo render)
+  fail "no read/write access to:${denied}; sudo usermod -aG ${dev_group} $(id -un) then re-login"
 fi
 
 # --- resource limits -----------------------------------------------------------

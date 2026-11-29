@@ -9,7 +9,8 @@ the FastFlowLM `d3:lite` judge answers on the NPU at `52625`.
 - Strix Halo GPU: `/dev/kfd`, `/dev/dri/renderD128`
 - XDNA2 NPU: kernel 7.0 or newer, `amdxdna`, firmware 1.1 or newer, `/dev/accel/accel0`
 - Rootless Podman 5 or newer, and `curl`
-- `ulimit -l` unlimited, and your user in the `render` group
+- `ulimit -l` unlimited, and read/write access to `/dev/kfd`, `/dev/dri/renderD128`, and
+  `/dev/accel/accel0` (the `render` group on most distros)
 - About 70 GiB free disk, plus internet for the first run
 
 `make doctor` checks all of it, read-only, and prints the fix for every failure.
