@@ -120,6 +120,12 @@ omp models --kind judge          # must show npu-d3/d3:lite
 
 The provider uses the combined image's `52625` endpoint. The endpoint has no auth: trusted LAN or an SSH tunnel. See [`npu-d3-judge.md`](npu-d3-judge.md).
 
+## Third-party licenses and attribution
+
+The combined image bundles closed-source FastFlowLM NPU binaries from the pinned `ROCm/FastFlowLM` release (redistribution is permitted for unmodified binaries with the license included), XRT userspace from the `lemonade-team` PPA, and the vLLM, torch, triton, Hugging Face, and ROCm SDK wheels. Every license text ships inside the image; `/opt/ciru/notices/NOTICE` indexes them, and it carries the AMD ROCm MIT text and the XRT NOTICE that the Ubuntu base's `dpkg path-exclude` would otherwise drop. `dpkg -V fastflowlm` inside the image reports no modified files, which is FastFlowLM's redistribution condition.
+
+This repository is unofficial and is not affiliated with or endorsed by AMD or any other rights holder. `AMD`, `Ryzen AI`, `FastFlowLM`, `Inkling`, and `CIRU` are names of their respective owners. Model weights and the `d3:lite` decision model are downloaded at runtime and are not redistributed in these images.
+
 ## Upgrade
 
 Bump the `git clone --branch` tag in `Containerfile`, rebuild the pure image, then rebuild the combined image with the same `CIRU_TAG`. Refresh the fitted weights at the same time: v1.7.0 replaces `optimized-weights/final-layers/layer20–23-c1.safetensors` (new hashes in the upstream `WEIGHTS.sha256`) and drops the `optimized-weights/experts` L6/12/17 bank; `serve.sh` still enables that bank when the directory exists, so remove or rename it. The base checkpoint is unchanged. Re-fetch the changed files from the [Hugging Face bundle](https://huggingface.co/jcbtc/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151) and verify them before serving.

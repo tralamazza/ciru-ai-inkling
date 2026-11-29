@@ -50,6 +50,9 @@ RUN bash scripts/install.sh \
     --transformers-deps /opt/transformers-deps \
     --prefix /opt/ciru
 
+# Attribution for the ROCm SDK wheels, which ship no license text.
+COPY notices/ /opt/ciru/notices/
+
 EXPOSE 18753
 
 ENTRYPOINT ["/opt/ciru/serve.sh"]

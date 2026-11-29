@@ -1,0 +1,53 @@
+Third-party notices for the images built from this repository
+=============================================================
+
+Every component's own copy of its license, installed inside the image, is
+authoritative. Where a packaged component does not ship the text, it is shipped
+beside this file.
+
+Not redistributed inside the image (downloaded at runtime by the operator):
+  - CIRU weights, jcbtc/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151 ... Apache-2.0
+  - DFlash 2 drafter, incoai/Inkling-2-Mini-DFlash2 ............ Apache-2.0
+  - d3:lite decision model ................... pulled into inkling-d3-cache
+
+Bundled inside the image:
+
+  Ubuntu 24.04 base .................... free software
+                                        /usr/share/doc/*/copyright
+  CIRU v1.7.0 .......................... Apache-2.0
+                                        /opt/ciru-src/LICENSE
+  vLLM 0.34.0+rocm100 .................. Apache-2.0
+                                        vllm-*.dist-info/licenses/LICENSE
+  torch 2.13.0+rocm10.0.0 .............. BSD-3-Clause
+                                        torch-*.dist-info/licenses/LICENSE
+  triton 3.8.0 ......................... MIT
+                                        triton-*.dist-info/licenses/LICENSE
+  huggingface-hub 2.4.0 ................ Apache-2.0
+                                        huggingface_hub-*.dist-info/licenses/LICENSE
+  safetensors 0.8.0 .................... Apache-2.0
+                                        safetensors-*.dist-info/licenses/LICENSE
+  ROCm SDK, rocm_sdk_core 10.0.0 and
+    amd_torch_device_* 2.13.0+rocm10.0.0 MIT, no license text in the wheels;
+                                        shipped as rocm-LICENSE.txt
+                                        upstream ROCm/ROCm develop: LICENSE
+  XRT userspace 2.25.0-4~noble1 ........ Apache-2.0, with Expat/MIT files
+                                        /usr/share/doc/libxrt2/copyright
+                                        NOTICE shipped as xrt-NOTICE.txt
+                                        (Ubuntu dpkg path-exclude drops the
+                                        packaged NOTICE.gz)
+  FastFlowLM 1.0.14
+    runtime ............................ MIT
+                                        /opt/fastflowlm/share/flm/LICENSE_RUNTIME.txt
+    NPU binaries and .xclbin files ..... FastFlowLM NPU Binary License
+                                        (closed source; redistribution
+                                        permitted for unmodified binaries
+                                        with the license included)
+                                        /opt/fastflowlm/share/flm/LICENSE_BINARY.txt
+    third-party components ............. /opt/fastflowlm/share/flm/THIRD_PARTY_NOTICES.txt
+
+FastFlowLM is installed unmodified from the pinned release package (FLM_VERSION
+in Containerfile.combined); "dpkg -V fastflowlm" inside the image reports no
+modified files.
+
+This repository is unofficial and is not affiliated with or endorsed by any of
+the rights holders above.

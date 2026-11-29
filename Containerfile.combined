@@ -36,6 +36,10 @@ RUN curl -fsSL -o /tmp/fastflowlm.deb \
 COPY combined-entrypoint.sh /opt/ciru/serve-combined.sh
 RUN chmod 755 /opt/ciru/serve-combined.sh
 
+# Attribution for components whose own packages ship no license text: the ROCm
+# SDK wheels carry none, and Ubuntu's dpkg path-exclude drops XRT's NOTICE.gz.
+COPY notices/ /opt/ciru/notices/
+
 EXPOSE 18753 52625
 
 # Both servers must answer. CIRU takes the longest to load; allow five minutes.
