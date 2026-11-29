@@ -1,8 +1,8 @@
 # ciru-ai-inkling
 
-Podman packaging for [Inkling 2 Mini CIRU Halo Agent (`gfx1151`)](https://github.com/ciru-ai/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151) **v1.6.0** on AMD Ryzen AI Max+ Strix Halo.
+Podman packaging for [Inkling 2 Mini CIRU Halo Agent (`gfx1151`)](https://github.com/ciru-ai/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151) **v1.7.0** on AMD Ryzen AI Max+ Strix Halo.
 
-- `Containerfile` — Ubuntu 24.04 + CPython 3.12 venv, pinned ROCm vLLM wheel (`vllm==0.34.0+rocm100`), pinned Transformers deps, upstream `v1.6.0` cloned and installed via `scripts/install.sh` into `/opt/ciru`.
+- `Containerfile` — Ubuntu 24.04 + CPython 3.12 venv, pinned ROCm vLLM wheel (`vllm==0.34.0+rocm100`), pinned Transformers deps, upstream `v1.7.0` cloned and installed via `scripts/install.sh` into `/opt/ciru`.
 - `serve_inkling.sh` — host launcher (`podman run`): `/dev/kfd` + `/dev/dri`, model and DFlash 2 drafter mounts, port `8081:18753`, podman network from `INKLING_NETWORK` (default `podman`).
 
 ## Prerequisites
@@ -24,7 +24,7 @@ Podman packaging for [Inkling 2 Mini CIRU Halo Agent (`gfx1151`)](https://github
 ## Build
 
 ```sh
-podman build -t localhost/ciru-inkling:1.6.0 .
+podman build -t localhost/ciru-inkling:1.7.0 .
 ```
 
 ## Run
@@ -38,4 +38,4 @@ Server: `http://localhost:8081` (`/v1`), model id `main`, default context 524288
 
 ## Upgrade
 
-Bump the `git clone --branch` tag in `Containerfile`, rebuild, and update the tag in `serve_inkling.sh`. Upstream model weights are unchanged since v1.2.x; only the runtime is rebuilt.
+Bump the `git clone --branch` tag in `Containerfile`, rebuild, and update the tag in `serve_inkling.sh`. Refresh the fitted weights at the same time: v1.7.0 replaces `optimized-weights/final-layers/layer20–23-c1.safetensors` (new hashes in the upstream `WEIGHTS.sha256`) and drops the `optimized-weights/experts` L6/12/17 bank; `serve.sh` still enables that bank when the directory exists, so remove or rename it. The base checkpoint is unchanged. Re-fetch the changed files from the [Hugging Face bundle](https://huggingface.co/jcbtc/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151) and verify them before serving.

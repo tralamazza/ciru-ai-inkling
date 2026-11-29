@@ -16,4 +16,4 @@ podman run --rm \
   -v "$HOME/models/Inkling-2-Mini-DFlash2:/models/dflash2:ro" \
   -e INKLING_DFLASH2_MODEL=/models/dflash2 \
   -v inkling-cache:/root/.cache:nocopy \
-  localhost/ciru-inkling:1.6.0
+  localhost/ciru-inkling:1.7.0

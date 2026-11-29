@@ -38,8 +38,8 @@ RUN uv pip install --python /opt/venv/bin/python \
     'huggingface-hub==1.31.0' \
     'safetensors==0.8.0'
 
-# CIRU v1.6.0
-RUN git clone --depth 1 --branch v1.6.0 \
+# CIRU v1.7.0
+RUN git clone --depth 1 --branch v1.7.0 \
     https://github.com/ciru-ai/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151.git \
     /opt/ciru-src
 
