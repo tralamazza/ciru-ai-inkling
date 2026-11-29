@@ -6,6 +6,8 @@ Podman packaging for [Inkling 2 Mini CIRU Halo Agent (`gfx1151`)](https://github
 - `serve_inkling.sh` — host launcher (`podman run`): `/dev/kfd` + `/dev/dri`, model and DFlash 2 drafter mounts, port `8081:18753`, podman network from `INKLING_NETWORK` (default `podman`).
 - `Containerfile.d3` — optional **sibling** image for a local D3 Lite NPU judge: Ubuntu 24.04 + matching XRT + FastFlowLM, endpoint `:52625`, own `inkling-d3-cache` volume. The default CIRU image is unchanged.
 - `serve_d3.sh` / `pull_d3.sh` / `wait_d3.sh` — podman launcher (`/dev/accel/accel0`, unlimited memlock, `52625:52625`), one-time model pull, health gate.
+- `Containerfile.combined` — optional **combined** image: the released CIRU image plus the D3 Lite stack, one container and one supervisor, ports `8081`/`52625`, both GPU and NPU devices. The default image is unchanged.
+- `serve_combined.sh` / `pull_combined.sh` — combined launcher and one-time model pull.
 - `ciru-d3.service` — optional systemd user unit for the NPU judge.
 - `omp-models.strix-npu-judge.yml` — omp provider fragment for `npu-d3/d3:lite`.
 - `npu-d3-judge.md` — build, run, systemd, and omp auto how-to.
@@ -60,6 +62,27 @@ the host only needs the `amdxdna` driver, firmware, and device. Full prerequisit
 systemd unit, the SSH tunnel, and the omp test are in
 [`npu-d3-judge.md`](npu-d3-judge.md). The d3 image is a sibling, not a replacement; the
 default `Containerfile` and `serve_inkling.sh` are unchanged.
+
+### Combined image (optional)
+
+For a literal one-container form, build the combined tag from the default CIRU image:
+
+```sh
+podman build -t localhost/ciru-inkling:1.7.0 .                         # if not already built
+podman build --format docker -f Containerfile.combined \
+  --build-arg CIRU_TAG=1.7.0 -t localhost/ciru-inkling:1.7.0-d3 .
+./pull_combined.sh                                                     # one-time; needs egress
+INKLING_NETWORK=inkling-net ./serve_combined.sh
+```
+
+The combined entrypoint starts D3 Lite first, waits for its models endpoint, then starts
+CIRU, and stops the container if either exits. It needs `/dev/kfd`, `/dev/dri`,
+`/dev/accel/accel0`, the CIRU weights, and the d3 cache; it publishes CIRU on `8081` and the
+judge on `52625`. The omp wiring is unchanged.
+Do not run it alongside `serve_inkling.sh`, `serve_d3.sh`, or a host D3 service: they share
+the ports/devices. The combined image is another optional tag; the default image and
+launcher are untouched. Details and the healthcheck are in
+[`npu-d3-judge.md`](npu-d3-judge.md#combined-image-optional).
 
 ## Upgrade
 

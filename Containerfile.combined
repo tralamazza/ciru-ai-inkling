@@ -1,0 +1,53 @@
+# Combined CIRU + D3 Lite image. Builds on the default CIRU image so the GPU
+# stack is byte-for-byte the released one; adds the bundled XRT/FLM user space
+# and a supervisor entrypoint.
+#
+# Build with `podman build --format docker ...` so Podman keeps the HEALTHCHECK.
+ARG CIRU_TAG=1.7.0
+FROM localhost/ciru-inkling:${CIRU_TAG}
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# XRT user space for the NPU. The host only needs the amdxdna driver and firmware.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        gnupg \
+        software-properties-common \
+    && add-apt-repository -y ppa:lemonade-team/stable \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libxrt2 \
+        libxrt-npu2 \
+    && rm -rf /var/lib/apt/lists/*
+
+# FastFlowLM (NPU runtime) from the pinned release.
+ARG FLM_VERSION=1.0.14
+ARG FLM_DEB=fastflowlm_${FLM_VERSION}_ubuntu24.04_amd64.deb
+RUN curl -fsSL -o /tmp/fastflowlm.deb \
+        "https://github.com/ROCm/FastFlowLM/releases/download/v${FLM_VERSION}/${FLM_DEB}" \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends /tmp/fastflowlm.deb \
+    && rm -f /tmp/fastflowlm.deb \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY combined-entrypoint.sh /opt/ciru/serve-combined.sh
+RUN chmod 755 /opt/ciru/serve-combined.sh
+
+EXPOSE 18753 52625
+
+# Both servers must answer. CIRU takes the longest to load; allow five minutes.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=300s --retries=5 \
+    CMD curl -fsS http://127.0.0.1:18753/health >/dev/null \
+        && curl -fsS http://127.0.0.1:52625/v1/systemone/models >/dev/null \
+        || exit 1
+
+# CMD is NOT reliably inherited when a Docker-format child replaces ENTRYPOINT
+# (Podman 6 drops it), so pin the base CIRU serve arguments explicitly here.
+# Keep this in sync with the default Containerfile CMD.
+ENTRYPOINT ["/opt/ciru/serve-combined.sh"]
+CMD ["--model", "/models/inkling", \
+     "--host", "0.0.0.0", \
+     "--context", "524288", \
+     "--kv-mib", "32768", \
+     "--tools"]

@@ -2,12 +2,16 @@
 
 The default image is the GPU/vLLM serving stack. Auto-thinking in omp can use a local
 Jev-like decision model instead of a hosted judge. That workload needs a different device
-(`/dev/accel/accel0`), a different runtime (XRT + FastFlowLM), and a different port, so this
-repo builds a **sibling** image from `Containerfile.d3` rather than folding it into
-`Containerfile`. The default CIRU image and `serve_inkling.sh` are unchanged; run the d3
-container alongside CIRU.
+(`/dev/accel/accel0`), a different runtime (XRT + FastFlowLM), and a different port. This
+repo provides two optional forms:
 
-The container carries its own matching XRT/FLM user space. The host only needs the
+- a **sibling** d3 image from `Containerfile.d3`, run next to CIRU;
+- a **combined** image from `Containerfile.combined`, one container with both servers and a
+  fail-fast supervisor.
+
+The default CIRU image and `serve_inkling.sh` are unchanged.
+
+The containers carry their own matching XRT/FLM user space. The host only needs the
 `amdxdna` kernel driver, NPU firmware, and `/dev/accel`; the host's XRT package versions do
 not matter.
 
@@ -79,7 +83,53 @@ model generating at the selected level.
 Do not run this alongside another D3 server on the same host/port. The NPU serves one
 request at a time.
 
-## Optional systemd user unit
+## Combined image (optional)
+
+The combined image starts CIRU and D3 Lite in one container. It is based on the default CIRU
+image, so build that first, then the combined tag:
+
+```sh
+podman build -t localhost/ciru-inkling:1.7.0 .
+podman build --format docker -f Containerfile.combined \
+  --build-arg CIRU_TAG=1.7.0 -t localhost/ciru-inkling:1.7.0-d3 .
+```
+
+`--format docker` keeps the image healthcheck. The combined healthcheck requires both
+`http://127.0.0.1:18753/health` and `http://127.0.0.1:52625/v1/systemone/models`; CIRU has
+five minutes to load.
+
+Pull the judge once (the same `inkling-d3-cache` volume as the sibling):
+
+```sh
+./pull_combined.sh
+```
+
+Run:
+
+```sh
+INKLING_NETWORK=inkling-net ./serve_combined.sh
+```
+
+`serve_combined.sh` publishes `8081:18753` (CIRU) and `52625:52625` (D3). It mounts
+`~/models/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151`, `~/models/Inkling-2-Mini-DFlash2`, the
+`inkling-cache` CIRU cache, and `inkling-d3-cache`; override with `INKLING_MODEL_DIR`,
+`INKLING_DFLASH2_DIR`, `INKLING_D3_CACHE`, and `INKLING_COMBINED_IMAGE`. It requires
+`/dev/kfd`, `/dev/dri`, `/dev/accel/accel0`, and unlimited memlock.
+
+The supervisor starts D3 first, waits for `/v1/systemone/models`, then starts CIRU; starting
+both at once stalls D3 at its NPU memory reservation. After that it exits the container if
+either server exits. A missing NPU, model cache, or CIRU weight fails the whole container
+rather than leaving a half-running service. Use the sibling image if CIRU must stay up
+without the judge. Do not run the combined container alongside `serve_inkling.sh`,
+`serve_d3.sh`, or a host D3 service: ports 8081/52625 and the devices are shared. The
+default `Containerfile` and `serve_inkling.sh` remain unchanged.
+
+The omp wiring above is unchanged: CIRU at `http://HOST:8081/v1`, judge provider
+`npu-d3/d3:lite` at `http://HOST:52625`. The combined entrypoint supervises both processes;
+a systemd unit can call `serve_combined.sh` directly (the sibling `ciru-d3.service` does
+not apply).
+
+## Optional systemd user unit (sibling image)
 
 ```sh
 cp serve_d3.sh wait_d3.sh ciru-d3.service ~/
