@@ -7,6 +7,8 @@ Podman packaging for [Inkling 2 Mini CIRU Halo Agent (`gfx1151`)](https://github
 
 Files:
 
+- `Makefile` — `make quickstart`, `make quickstart-build`, and every other target below.
+- `scripts/` — preflight, network, model download, status, service install, publish.
 - `Containerfile` — pure CIRU image.
 - `serve_inkling.sh` — pure CIRU launcher (`/dev/kfd`, `/dev/dri`, model + DFlash 2 mounts, `8081:18753`).
 - `Containerfile.combined` — combined image built on `localhost/ciru-inkling:1.7.0`.
@@ -17,21 +19,50 @@ Files:
 
 ## Prerequisites
 
-- AMD Strix Halo host with a working `amdgpu`/ROCm stack (`/dev/kfd`, `/dev/dri/renderD128`).
-- For the combined image only: XDNA2 NPU with kernel 7.0+, `amdxdna`, firmware 1.1+, and `/dev/accel/accel0`.
-- `podman` ≥ 5. The containers join the network named by `INKLING_NETWORK`; a dedicated **internal** bridge keeps them off the LAN/WAN (weights and the d3 cache are local):
+Strix Halo host with a working `amdgpu`/ROCm stack (`/dev/kfd`, `/dev/dri/renderD128`), an
+XDNA2 NPU (kernel 7.0+, `amdxdna`, firmware 1.1+, `/dev/accel/accel0`), rootless `podman` ≥ 5,
+`curl`, unlimited memlock (`ulimit -l` → `unlimited`), your user in the `render` group, and
+~70 GiB free for the 21.4 GB image, the 21 GB checkpoint, the 945 MB drafter, and the d3 cache.
+Images, weights, and the decision model all come from public sources.
 
-  ```sh
-  podman network create --driver bridge --internal inkling-net
-  ```
-- Weights on the host:
-  - `~/models/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151` (release checkpoint + bundled `mtp.safetensors`)
-  - `~/models/Inkling-2-Mini-DFlash2` — optional DFlash 2 drafter:
+```sh
+make doctor    # read-only; prints PASS/FAIL per check and the fix for each FAIL
+```
 
-    ```sh
-    hf download incoai/Inkling-2-Mini-DFlash2 --local-dir ~/models/Inkling-2-Mini-DFlash2
-    ```
-- Combined image: `curl` on the host for `wait_combined.sh`, unlimited memlock for the user/session, and the `d3:lite` model in the `inkling-d3-cache` volume.
+The containers join the network named by `INKLING_NETWORK` (default `inkling-net`); a dedicated
+**internal** bridge keeps them off the LAN/WAN (weights and the d3 cache are local):
+
+```sh
+make network   # podman network create --driver bridge --internal inkling-net
+```
+
+## Quickstart (combined, prebuilt)
+
+```sh
+git clone https://github.com/tralamazza/ciru-ai-inkling.git
+cd ciru-ai-inkling
+make quickstart
+# optional persistence:
+make install-service
+make status
+```
+
+`make quickstart` runs `make doctor` and stops on any FAIL, creates the internal network, pulls
+the prebuilt combined image `ghcr.io/tralamazza/ciru-ai-inkling:1.7.0-d3` (~21.4 GB, published
+from a local `make build` with `make publish`), validates the NPU stack inside it, downloads the
+CIRU checkpoint (~21 GB) and the DFlash 2 drafter (~945 MB) into `~/models` with the image's own
+Hugging Face CLI, pulls the `d3:lite` decision model once (needs egress), then runs one container
+in the foreground: CIRU on `8081`, the D3 Lite judge on `52625`. Ctrl-C stops it.
+
+- `make quickstart-build` — the no-registry path: builds the pure (~20.9 GB) and combined
+  (~21.4 GB) images locally, then runs the same models → d3 → serve steps against the local tag.
+  Use it when the prebuilt image is not published yet or not reachable (`make image` says so).
+- `make help` — every target; `make doctor` — the preflight again, any time.
+- `make status` / `make logs` / `make down` — check, follow, and stop the running server.
+- `make install-service` — persist it as `inkling-combined.service` (system unit, rootless podman
+  as your user, `Restart=on-failure`); `make uninstall-service` removes the unit only.
+
+## Manual / development
 
 ## Build
 
@@ -63,6 +94,20 @@ INKLING_NETWORK=inkling-net ./serve_combined.sh
 One container publishes CIRU on `8081` and the D3 Lite judge on `52625`; it needs `/dev/kfd`, `/dev/dri`, `/dev/accel/accel0`, the CIRU weights, and the d3 cache. The entrypoint starts D3 first, waits for `/v1/systemone/models`, then starts CIRU, and stops the container if either server exits. A missing NPU, model cache, or CIRU weight fails the whole container; use the pure CIRU image when the judge is not wanted.
 
 Do not run the combined container alongside `serve_inkling.sh` or a host-native D3 service: ports 8081/52625 and the devices are shared. Full commands, the systemd unit, and the omp auto test are in [`npu-d3-judge.md`](npu-d3-judge.md).
+
+## Service
+
+```sh
+make install-service                  # writes and enables inkling-combined.service, waits for both endpoints
+NETWORK=my-net make install-service   # same, on a host with its own internal bridge
+make status                           # CIRU + D3 endpoint checks and the container line
+make down                             # stops the service, or the container if no unit exists
+```
+
+`make install-service` bakes the `make` command line (`NETWORK`, `IMAGE_COMBINED`,
+`MODEL_DIR`, `DFLASH2_DIR`) into the unit, runs `REPO/serve_combined.sh` as the podman user, and
+enables linger so the unit starts at boot without a login. It refreshes the unit if it is already
+installed and restarts it if it was active.
 
 ## omp auto judge
 

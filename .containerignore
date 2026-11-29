@@ -1,0 +1,10 @@
+# The images copy exactly one host file (combined-entrypoint.sh); keep the rest
+# of the working tree out of the build context.
+.git
+.gitignore
+.containerignore
+*.md
+Makefile
+scripts/
+models/
+.DS_Store

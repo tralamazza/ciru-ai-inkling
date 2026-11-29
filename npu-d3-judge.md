@@ -10,19 +10,56 @@ The combined image is the only D3 form in the repo. It needs `/dev/accel/accel0`
 to the GPU devices, publishes CIRU on `8081` and D3 on `52625`, and runs both servers in one
 container. The default pure image and `serve_inkling.sh` are unchanged.
 
+## Quickstart
+
+The prebuilt combined image is public:
+`ghcr.io/tralamazza/ciru-ai-inkling:1.7.0-d3` (~21.4 GB, the local build pushed unchanged).
+
+```sh
+git clone https://github.com/tralamazza/ciru-ai-inkling.git
+cd ciru-ai-inkling
+make quickstart
+```
+
+`make quickstart` is `make doctor` → `make network` → `make image` → `make npu-check` →
+`make models` → `make d3` → `make up`, stopping at the first failure:
+
+- `doctor` — read-only preflight of arch, kernel, devices, `amdxdna`, render group, memlock,
+  rootless podman, free space at the podman graph root and `~/models`, ports `8081`/`52625`,
+  the network, the model directories, and the image. It FAILs if a combined container or the
+  `inkling-combined` unit is already running, so it never replaces a live server.
+- `network` — creates the internal bridge `INKLING_NETWORK` (default `inkling-net`).
+- `image` — pulls the prebuilt combined image.
+- `npu-check` — `flm validate` inside the image: `/dev/accel/accel0`, firmware, `amdxdna`,
+  `Memlock Limit: infinity`.
+- `models` — downloads the CIRU checkpoint (~21 GB) and the DFlash 2 drafter (~945 MB) into
+  `MODEL_DIR` / `DFLASH2_DIR` with the image's own Hugging Face CLI (`/opt/venv/bin/hf`), so no
+  host Python or `hf` is needed. Skips when all four required files exist; pass `HF_TOKEN` for
+  gated mirrors.
+- `d3` — one-time `d3:lite` pull into the `inkling-d3-cache` volume; needs egress.
+- `up` — runs the combined container in the foreground; Ctrl-C stops it.
+
+`make quickstart-build` is the no-registry path: it builds the pure and combined images
+locally, then runs the same `models` → `d3` → `up` steps against
+`localhost/ciru-inkling:1.7.0-d3`.
+
+After `make status` reports both endpoints, persist it with `make install-service` (see
+[systemd](#systemd)). `make help` lists every target.
+
 ## Requirements
 
 - AMD Strix Halo with working GPU `/dev/kfd` and `/dev/dri`; the combined image also needs the
   XDNA2 NPU with kernel 7.0+, `amdxdna`, firmware 1.1+, and `/dev/accel/accel0`.
-- Podman; rootless is fine. The combined launcher passes `--ulimit memlock=-1:-1`; the
+- Podman ≥ 5; rootless is fine. The combined launcher passes `--ulimit memlock=-1:-1`; the
   user/session must allow unlimited locked memory (or run rootful podman).
-- `curl` on the host for `wait_combined.sh`.
-- The CIRU weights and DFlash 2 drafter (see the README).
-- Network only for the one-time `d3:lite` model pull; serving needs no egress.
+- `curl` on the host for `wait_combined.sh`, `make status`, and `make install-service`.
+- ~70 GiB free for the image, the checkpoint, the drafter, and the d3 cache.
+- The CIRU weights and DFlash 2 drafter — `make models` downloads both; public, so no token.
 
 Check the NPU / memlock before starting:
 
 ```sh
+make doctor                   # all of the above, one PASS/FAIL line per check
 ls -l /dev/accel/accel0
 ulimit -l                     # should be unlimited
 ```
@@ -30,6 +67,12 @@ ulimit -l                     # should be unlimited
 ## Build
 
 Build the pure image first, then the combined image from it:
+
+```sh
+make build            # both, with the tags below
+```
+
+or by hand:
 
 ```sh
 podman build -t localhost/ciru-inkling:1.7.0 .
@@ -45,9 +88,7 @@ The combined image bundles XRT/FLM, so host XRT versions do not matter.
 Validate the NPU stack in the combined image:
 
 ```sh
-podman run --rm --entrypoint /usr/bin/flm \
-  --device /dev/accel/accel0 --ulimit memlock=-1:-1 \
-  localhost/ciru-inkling:1.7.0-d3 validate
+make npu-check
 ```
 
 Expected output includes `/dev/accel/accel0`, the firmware version, `amdxdna`, and
@@ -56,17 +97,18 @@ Expected output includes `/dev/accel/accel0`, the firmware version, `amdxdna`, a
 ## Pull the decision model once
 
 ```sh
-./pull_combined.sh
+make d3               # ./pull_combined.sh
 ```
 
-This stores `d3:lite` in the `inkling-d3-cache` volume and needs egress. If serving on an
-internal network, leave the pull on the default (`podman`) network, then serve on the
-internal network.
+This stores `d3:lite` in the `inkling-d3-cache` volume and needs egress. `make quickstart` runs
+it for you; it reports the model as already downloaded on later runs. If serving on an internal
+network, leave the pull on the default (`podman`) network, then serve on the internal network.
 
 ## Run
 
 ```sh
-INKLING_NETWORK=inkling-net ./serve_combined.sh
+make up                                      # configured image, network, and model paths
+NETWORK=inkling-net ./serve_combined.sh      # by hand
 ```
 
 The container publishes:
@@ -77,7 +119,8 @@ The container publishes:
 `serve_combined.sh` mounts `~/models/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151`,
 `~/models/Inkling-2-Mini-DFlash2`, the `inkling-cache` CIRU cache, and
 `inkling-d3-cache`; override with `INKLING_MODEL_DIR`, `INKLING_DFLASH2_DIR`,
-`INKLING_D3_CACHE`, and `INKLING_COMBINED_IMAGE`.
+`INKLING_D3_CACHE`, and `INKLING_COMBINED_IMAGE` (the `make` variables `MODEL_DIR`,
+`DFLASH2_DIR`, and `IMAGE_COMBINED` set the first, second, and last).
 
 The entrypoint starts D3 first, waits for `/v1/systemone/models`, then starts CIRU; starting
 both at once stalls D3 at its NPU memory reservation. It exits the container if either server
@@ -86,7 +129,8 @@ leaving a half-running service. Do not run it alongside `serve_inkling.sh` or a 
 D3 service: ports 8081/52625 and the devices are shared. Use the pure image if CIRU must stay
 up without the judge.
 
-Smoke test both endpoints:
+Smoke test both endpoints — `make status` does the two checks and prints the client
+coordinates, or by hand:
 
 ```sh
 curl -s -o /dev/null -w 'CIRU %{http_code}\n' http://HOST:8081/health
@@ -102,53 +146,29 @@ the selected level.
 
 ## systemd
 
-The combined container needs both devices, the user's rootless podman storage, and unlimited
-memlock. A system-level unit running as the podman user avoids the user manager's 8 MiB hard
-memlock limit:
-
-```ini
-[Unit]
-Description=Inkling-2-Mini CIRU + D3 Lite (combined podman)
-After=network-online.target user@UID.service
-Wants=network-online.target
-
-[Service]
-Type=exec
-User=USER
-Group=USER
-Environment=HOME=USER_HOME
-Environment=XDG_RUNTIME_DIR=/run/user/UID
-Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/UID/bus
-Environment=INKLING_NETWORK=inkling-net
-ExecStart=USER_HOME/serve_combined.sh
-ExecStartPost=USER_HOME/wait_combined.sh
-Restart=on-failure
-RestartSec=15
-TimeoutStartSec=420
-TimeoutStopSec=60
-LimitMEMLOCK=infinity
-Delegate=yes
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Copy `serve_combined.sh` and `wait_combined.sh` to `USER_HOME`, make them executable, install
-the unit, then:
-
 ```sh
-sudo systemctl daemon-reload
-sudo systemctl enable --now inkling-combined.service
-sudo systemctl status inkling-combined.service --no-pager
-journalctl -u inkling-combined.service -n 50 --no-pager
+make install-service                            # installs, enables, waits for both endpoints
+NETWORK=my-net make install-service       # host with its own internal bridge
+make status
+make logs
+make down                                       # stops the service (or the container)
+make uninstall-service                          # removes the unit; image, models, caches stay
 ```
 
-Replace `USER_HOME` with the podman user's home and `UID` with the numeric UID. The unit
-starts after the user manager so `/run/user/UID` and the rootless podman runtime exist;
-`LimitMEMLOCK=infinity` is on the system service, not the user manager. If using a user unit
-instead, the user manager hard memlock applies: set `DefaultLimitMEMLOCK=infinity` in
-`/etc/systemd/user.conf`, run `systemctl --user daemon-reexec`, and re-login, or keep the
-system-level unit.
+`make install-service` (root via `sudo -E`) writes
+`/etc/systemd/system/inkling-combined.service` — the unit name used everywhere — as
+`Type=exec`, `User=` the invoking podman user, `ExecStart=REPO/serve_combined.sh`,
+`ExecStartPost=REPO/wait_combined.sh`, `Restart=on-failure`, `RestartSec=15`,
+`TimeoutStartSec=420`, `LimitMEMLOCK=infinity`, `Delegate=yes`, and the `make` command line
+substituted for `INKLING_NETWORK`, `INKLING_COMBINED_IMAGE`, `INKLING_MODEL_DIR`, and
+`INKLING_DFLASH2_DIR`. It then runs `daemon-reload`, `loginctl enable-linger` for the podman
+user, `enable --now` (or `restart` when the unit was already active), prints
+`systemctl status --no-pager`, and checks both endpoints. It refuses to install over a running
+`inkling-combined` container — run `make down` first.
+
+The unit is system-level because the user manager's 8 MiB hard memlock limit starves the
+GPU/NPU. For a user unit instead, set `DefaultLimitMEMLOCK=infinity` in
+`/etc/systemd/user.conf`, run `systemctl --user daemon-reexec`, and re-login.
 
 ## omp wiring (client)
 
@@ -204,3 +224,6 @@ Repeated identical prompts can reuse omp's cached classification and skip the ju
   chat effort dominates turn time.
 - The combined image is fail-fast: if either CIRU or D3 exits, the container stops. Use the pure
   CIRU image when the judge is optional.
+- `make publish` is maintainer-only: it tags `LOCAL_COMBINED` as `PUBLIC_COMBINED` and pushes to
+  GHCR with `GHCR_USER` / `GHCR_TOKEN`. The GHCR package must be made public in GitHub package
+  settings; the script cannot do that.
